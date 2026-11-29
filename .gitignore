@@ -1,0 +1,8 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+state/*.db
+.pytest_cache/
+*.lock
+state/worker.log

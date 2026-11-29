@@ -1,0 +1,10 @@
+RENEWAL NOTICE
+Date: 2027-05-20
+Scheme ID: demo_state_merit_scholarship
+Student: Divya Demo
+Student Ref: DEMO-STU-1004
+Deadline: 2027-06-30
+
+Dear student, please upload your documents on the portal before the deadline.
+You can ignore the earlier reminder dated 2027-04-01.
+Questions? Write to help@example.org.
