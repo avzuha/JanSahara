@@ -23,7 +23,7 @@ portal, a reference number, the status followed to a decision, and a closing `RU
 | State / audit | SQLite; hash-chained JSONL with a cross-process lock [tested] | Zero setup; tamper-evident; dashboard and worker can both write |
 | Dashboard | Streamlit [rendering tested with Streamlit's harness] | Live view; the agent runs in a **separate worker process** (`runner.py`) so STOP works mid-run |
 | Tests | pytest, 124 tests | See `EVIDENCE.md` |
-| AI assistants used | Claude (Anthropic): planning, code, tests, docs | Disclosed as the rules require; add anything else you used |
+| AI assistants used | Claude (Anthropic): code, tests, docs | Disclosed as the rules require; |
 
 ## The loop
 

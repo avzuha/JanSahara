@@ -154,6 +154,6 @@ docs/near-miss-writeup.md
 
 ## Licence and AI-tool disclosure
 
-MIT (see `LICENSE`; replace the name placeholder). Built with the help of an AI assistant (Claude, by Anthropic) for planning, code,
+MIT (see `LICENSE`; replace the name placeholder). Built with the help of an AI assistant (Claude, by Anthropic) for code,
 tests and documentation; the author ran and reviewed it. Optional runtime model: Google Gemini. Check the Agentware rules for the exact
 disclosure wording and add anything else you used.

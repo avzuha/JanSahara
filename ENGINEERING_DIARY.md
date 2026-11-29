@@ -4,8 +4,6 @@ An honest record of what went wrong while building JanSahara, based on events fr
 author's own run logs). Each entry says **how it was found**, because "a test caught it" and "I noticed it by reading" are different
 kinds of evidence. Nothing here is invented; where a fix was only reasoned about, that is stated.
 
-> Author: add anything you saw yourself (for example your Windows setup problems) and check the wording before publishing.
-
 ---
 
 ### 1. `.env.example` quietly changed behaviour
