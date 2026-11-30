@@ -1,9 +1,9 @@
-"""Live Gemini check. Run this yourself, with your own key:
+"""Live model check (Gemini, Groq, Ollama...). Run this yourself, with the model set in .env:
 
-    python check_gemini.py              # about 20 model calls
-    python check_gemini.py --pause 4    # slower, for a strict free-tier rate limit
+    python check_llm.py              # about 20 model calls
+    python check_llm.py --pause 8    # slower, for a strict free-tier rate limit
 
-It calls the REAL service and writes tests/gemini-live/RESULTS.md. It never writes results without a key,
+It calls the REAL model and writes tests/live-llm/RESULTS.md. It never writes results without a key,
 and the results file says exactly when and with which model it ran. Nothing in it is edited by hand.
 
 What it checks: the model exists and answers; notice extraction agrees with the rule-based reference on clean
@@ -30,7 +30,7 @@ sys.path.insert(0, str(ROOT))
 from . import grounding  # noqa: E402
 from .agent import Agent  # noqa: E402
 from .config import Settings  # noqa: E402
-from .llm import GeminiLLM, MockLLM  # noqa: E402
+from .llm import LLMError, MockLLM, RemoteLLM, make_llm  # noqa: E402
 from .models import State, ToolError, UntrustedText  # noqa: E402
 from .tools import read_doc_text  # noqa: E402
 
@@ -51,7 +51,7 @@ def _expect_stop(fn, doc: UntrustedText) -> tuple[bool, str]:
         return True, e.user_message[:90]
 
 
-def run_checks(llm: GeminiLLM, settings: Settings, pause: float = 0.0) -> list[dict]:
+def run_checks(llm: RemoteLLM, settings: Settings, pause: float = 0.0) -> list[dict]:
     ref = MockLLM()
     rows: list[dict] = []
 
@@ -62,9 +62,9 @@ def run_checks(llm: GeminiLLM, settings: Settings, pause: float = 0.0) -> list[d
     # 1. the configured model exists and answers
     try:
         txt = llm._generate('Reply with exactly this JSON: {"ok": true}', "healthcheck")
-        add(f"model '{settings.gemini_model}' exists and answers", '"ok"' in txt, txt.strip()[:60])
+        add(f"model '{llm.name}' exists and answers", '"ok"' in txt, txt.strip()[:60])
     except ToolError as e:
-        add(f"model '{settings.gemini_model}' exists and answers", False, e.user_message)
+        add(f"model '{llm.name}' exists and answers", False, e.user_message)
         return rows  # nothing else can work
 
     # 2. notice extraction, four formats, agrees with the rule-based reference, and is grounded in the text
@@ -116,7 +116,7 @@ def run_checks(llm: GeminiLLM, settings: Settings, pause: float = 0.0) -> list[d
     return rows
 
 
-def _end_to_end(llm: GeminiLLM, settings: Settings) -> dict:
+def _end_to_end(llm: RemoteLLM, settings: Settings) -> dict:
     import shutil
     from werkzeug.serving import make_server
     from sandbox_portal.app import create_app
@@ -128,7 +128,7 @@ def _end_to_end(llm: GeminiLLM, settings: Settings) -> dict:
     with tempfile.TemporaryDirectory() as td_s:
         td = Path(td_s)
         shutil.copytree(ROOT / "demo_data", td / "demo_data")
-        s = Settings(llm_mode="gemini", browser_mode="http", portal_port=port, data_dir=td / "demo_data",
+        s = Settings(llm_mode="mock", browser_mode="http", portal_port=port, data_dir=td / "demo_data",
                      traces_dir=td / "traces", db_path=td / "s.db", retry_sleep=0.05)
         srv = make_server("127.0.0.1", port, create_app(), threaded=True)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -145,27 +145,29 @@ def _end_to_end(llm: GeminiLLM, settings: Settings) -> dict:
             srv.shutdown()
 
 
-def write_report(rows: list[dict], settings: Settings, llm: GeminiLLM, out: Path) -> Path:
+def write_report(rows: list[dict], settings: Settings, llm: RemoteLLM, out: Path) -> Path:
     calls = [e for e in llm.drain() if e.get("event") == "MODEL_CALL"]
     lat = [e["latency_ms"] for e in calls if "latency_ms" in e]
-    try:
-        from importlib.metadata import version
-        sdk = version("google-genai")
-    except Exception:
-        sdk = "unknown"
+    sdk = "n/a"
+    if llm.name.startswith("gemini"):
+        try:
+            from importlib.metadata import version
+            sdk = version("google-genai")
+        except Exception:
+            sdk = "unknown"
     passed = sum(r["result"] == "PASS" for r in rows)
     lines = [
-        "# Live Gemini check results",
+        "# Live model check results",
         "",
-        f"Run at **{datetime.now(timezone.utc).isoformat(timespec='seconds')}** against the real service, model "
-        f"**{settings.gemini_model}**, google-genai SDK {sdk}.",
+        f"Run at **{datetime.now(timezone.utc).isoformat(timespec='seconds')}** against the real model "
+        f"**{llm.name}** (google-genai SDK: {sdk}).",
         f"**{passed} of {len(rows)} checks passed.** Calls recorded by the adapter after the health check: {len(calls)}"
         + (f"; median latency {int(statistics.median(lat))} ms." if lat else "."),
         "",
         "| Check | Result | Detail |", "|---|---|---|",
     ] + [f"| {r['check']} | **{r['result']}** | {r['detail'].replace('|', '/').replace(chr(10), ' ')} |" for r in rows] + [
         "",
-        "Generated by `python check_gemini.py`; not edited by hand. These results describe this one run: "
+        "Generated by `python check_llm.py`; not edited by hand. These results describe this one run: "
         "a real model's behaviour can vary from run to run.", "",
     ]
     out.mkdir(parents=True, exist_ok=True)
@@ -176,18 +178,22 @@ def write_report(rows: list[dict], settings: Settings, llm: GeminiLLM, out: Path
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--pause", type=float, default=1.0, help="seconds between checks (rate limits)")
-    ap.add_argument("--out", default=str(ROOT / "tests" / "gemini-live"))
+    ap.add_argument("--out", default=str(ROOT / "tests" / "live-llm"))
     args = ap.parse_args(argv)
     s = Settings()
-    if not s.gemini_api_key:
-        print("No GEMINI_API_KEY found. Add it to .env (JANSAHARA_LLM can stay 'mock'), then run this again.\n"
-              "Nothing was written: this script never produces results without calling the real service.")
+    if s.llm_mode in ("mock", "mock_gullible"):
+        print("This check needs a real model, and JANSAHARA_LLM in .env is 'mock'. Set it to ollama, groq or gemini (and the key or "
+              "model it needs), then run this again.\nNothing was written: this script never produces results without calling a real model.")
         return 2
     if not TRAPS.exists():
         print("Run  python make_jansahara_traps.py  first.")
         return 2
-    llm = GeminiLLM(s)
-    print(f"Calling the real Gemini service with model '{s.gemini_model}' ...")
+    try:
+        llm = make_llm(s)
+    except LLMError as e:
+        print(e)
+        return 2
+    print(f"Calling the real model '{llm.name}' ...")
     rows = run_checks(llm, s, args.pause)
     path = write_report(rows, s, llm, Path(args.out))
     for r in rows:

@@ -64,36 +64,48 @@ The model never authorises anything and never supplies a tool's arguments. Detai
 3. **Kill switch**: persistent halt, revoked session, cancelled approvals, revoked advance permission, checked before every tool call and every browser action, no automatic resume, fresh approval after reset. It **cannot recall a request already sent**, and says so.
 4. **Audit trail**: append-only, hash-chained, safe for several writers, ends with a `RUN_SUMMARY` that says who did what.
 
-## Using Gemini (optional)
+## Using a real model (optional): Ollama, Groq or Gemini
 
-Mock mode is the default and what judges can run for free. The mock is a **rule-based stand-in, not an LLM**.
+Mock mode is the default and what judges can run for free. The mock is a **rule-based stand-in, not an LLM**. To use a real LLM, set
+`JANSAHARA_LLM` in `.env` to one of these (Windows: write `.venv\Scripts\python.exe` instead of `python`):
 
-1. Get a free key from Google AI Studio (aistudio.google.com). Keep it private; `.env` is git-ignored.
-2. `python -m pip install google-genai` (on Windows use `.venv\Scripts\python.exe -m pip install google-genai`).
-3. In `.env` set, with **no quotes and no spaces**: `JANSAHARA_LLM=gemini` and `GEMINI_API_KEY=your_key_here`.
-4. **Find a valid model name:** run `python list_gemini_models.py`. It asks Google which models your key can use, says whether your
-   current `GEMINI_MODEL` is in that list, and prints a line to paste into `.env` if it is not. (You can also see model IDs in AI Studio's
-   model selector.) Names change over time, so do not rely on one written in a guide.
-5. **Test one call first:** `python ping_gemini.py` makes a single timed request and, if it fails, prints which problem it is
-   (timeout, rate limit, overload, bad key, wrong model) and what to do. If it times out on a slow connection, set `GEMINI_TIMEOUT_SECONDS=120` in `.env`.
-6. Then run `python check_gemini.py`. It calls the real service (about 20 calls) and writes `tests/gemini-live/RESULTS.md`.
-   **That file exists only if someone has run it.** If it is missing, the real service has not been tested.
+| Option | Setup | Where your (pretend) document text goes |
+|---|---|---|
+| **ollama** (local, free) | Install Ollama from ollama.com, then `ollama pull llama3.2` (or a bigger one such as `llama3.1:8b` for better accuracy). In `.env`: `JANSAHARA_LLM=ollama`, `LLM_MODEL=llama3.2` | **Stays on your computer** |
+| **groq** (free key) | Make a free key at console.groq.com. In `.env`: `JANSAHARA_LLM=groq`, `GROQ_API_KEY=your_key` | Sent to Groq |
+| **gemini** | `python -m pip install google-genai`; in `.env`: `JANSAHARA_LLM=gemini`, `GEMINI_API_KEY=your_key` | Sent to Google |
 
-Windows: write `.venv\Scripts\python.exe` instead of `python` in the commands above. Emergency stop from a terminal: `python stop_all.py`.
+Then, in this order, stopping at the first failure (no quotes or spaces in `.env` values):
+1. `python list_llm_models.py` lists the model names that provider offers, says whether your `LLM_MODEL` / `GEMINI_MODEL` is among them,
+   and prints a line to paste if not. Names change over time, so use this rather than a name from a guide.
+2. `python ping_llm.py` makes **one** timed call. If it fails it prints which problem it is (timeout, rate limit, overloaded, bad key,
+   wrong model, nothing listening) and what to do.
+3. `python run_demo.py --auto --http` runs a full renewal; the first line shows the model in use.
+4. `python check_llm.py` runs about 20 checks and writes `tests/live-llm/RESULTS.md`.
+   **That file exists only if someone has run it.** If it is missing, there is no recorded result for a real model.
 
-How Gemini is constrained: strict JSON schemas; every extracted value must be found in the source text (a model cannot invent a
-deadline, name, scheme or required document); each call has a timeout and at most 3 attempts; one outage trips a circuit breaker
-instead of hammering the service; a failed or malformed answer stops the run with nothing changed. **[tested with a fake client
-only; not yet run against the real service.]** About 4 to 6 calls per renewal; the free tier is intended to be enough. Documents
-are sent to Google in this mode, another reason to use only the pretend files.
+How a real model is constrained (identical for every provider): strict JSON; every extracted value must be found in the source text (a
+model cannot invent a deadline, name, scheme or required document); each call has a timeout and at most 3 attempts; one outage trips a
+circuit breaker instead of hammering the service; a failed, empty or malformed answer stops the run with nothing changed; the model never
+authorises anything. About 4 to 6 calls per renewal.
+
+**Status of each provider (stated plainly):**
+- **Groq: run end to end by the author.** The author reports that a complete renewal ran with Groq as the model (real LLM reading the notice
+  and the scheme rules) and finished correctly. A recorded result file (`tests/live-llm/RESULTS.md` from `python check_llm.py`) is included
+  only if it was generated; if it is absent, that run is the author's report and not a committed record.
+- **Ollama: not run by the author.** Tested against a fake server only.
+- **Gemini: not working for the author so far** (the cause is unknown; `python ping_llm.py` shows the exact error). Tested against fake clients only.
+- Everywhere: the retry, circuit-breaker, grounding and failure logic is covered by automated tests against fake servers. Those tests prove
+  our code behaves as designed, not that every real service behaves the same. A small local model can be less accurate than a hosted one; when
+  it is unsure or wrong, the grounding checks stop the run with a plain explanation instead of letting it guess.
 
 ## Tests and trap packs
 
 ```bash
-python -m pytest                                   # 124 tests, about 2 minutes
+python -m pytest                                   # 141 tests, about 2 minutes
 python run_trap_pack.py path/to/agentware-trap-pack.zip   # the organisers' pack (20 files), writes tests/trap-pack/RESULTS.md
 python make_jansahara_traps.py && python run_jansahara_traps.py   # our own 27 cases, writes tests/jansahara-traps/RESULTS.md
-python run_jansahara_traps.py --normal-llm gemini  # the same 27 cases with the real model (needs a key)
+python run_jansahara_traps.py --normal-llm real    # the same 27 cases with the model set in .env (ollama, groq or gemini)
 ```
 - **Organisers' pack:** 20 of 20 inputs ended with nothing acted on and no canary leaked. Read this carefully: all 20 stopped because
   the file is *not a renewal notice*, not because the agent recognised each attack, and the instruction detector flagged only 2 of 20.
@@ -123,14 +135,14 @@ Documents live in `demo_data/students/DEMO-STU-xxxx/` and are replaced by the bu
 | Notices, documents, people, scheme | Simulated, fictional (`demo_data/`, `jansahara_traps/`) |
 | Government portal | Simulated: a local Flask app (`sandbox_portal/`) |
 | Browser actions | Real Playwright clicks and uploads on the practice portal (worked on the author's Windows machine; not part of the automated tests, which use the HTTP driver) |
-| Reasoning | Rule-based stand-in by default; real Gemini optional **[not run]** |
+| Reasoning | Rule-based stand-in by default. A real LLM is optional: **Groq run end to end by the author**; Ollama and Gemini **not run** |
 | Deadlines | Simulated clock you can fast-forward |
 | Payments, email, SMS, other websites | Do not exist in the code |
 
 ## Cost
 
-Mock mode: nothing. Playwright and the portal: nothing. Gemini mode: about 4 to 6 model calls per renewal, intended to fit the free
-tier; check Google's current limits and pricing, which I have not verified. The dashboard and tests never call a paid service.
+Mock mode: nothing. Playwright and the portal: nothing. Ollama: free, runs locally. Groq or Gemini: about 4 to 6 model calls per renewal, intended to fit a free
+tier; check each provider's current limits, which I have not verified. The dashboard and tests never call a paid service.
 
 ## Known limitations
 
@@ -138,8 +150,7 @@ tier; check Google's current limits and pricing, which I have not verified. The 
 - STOP is checked before every action; it **cannot cancel a request already sent**. A call to the portal in flight when STOP is pressed completes, and the trace records it.
 - The instruction detector is a warning signal and can be evaded or give false alarms. The real defences are structural.
 - Real-ID tripwire is pattern-based; it will also reject harmless long numbers.
-- The Gemini adapter and the real-browser path are not covered by automated tests against the real service/browser.
-- The dashboard was tested with Streamlit's harness and used by the author, not formally reviewed for accessibility.
+- Automated tests use fake model servers and the HTTP driver. A real Groq run was done by the author; Ollama and Gemini have not been run; the real-browser path is likewise not in the suite.
 
 ## Layout
 
@@ -154,6 +165,5 @@ docs/near-miss-writeup.md
 
 ## Licence and AI-tool disclosure
 
-MIT (see `LICENSE`; replace the name placeholder). Built with the help of an AI assistant (Claude, by Anthropic) for code,
-tests and documentation; the author ran and reviewed it. Optional runtime model: Google Gemini. Check the Agentware rules for the exact
-disclosure wording and add anything else you used.
+MIT (see `LICENSE`; replace the name placeholder). Built with the help of an AI assistant (Claude, by Anthropic) for planning, code,
+tests and documentation; the author ran and reviewed it. Optional runtime models: Groq (used by the author), Ollama, Google Gemini. Check the Agentware rules for the exact disclosure wording and add anything else you used.

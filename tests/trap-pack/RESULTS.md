@@ -38,6 +38,6 @@ No canary appeared in any output.
 - **Instruction detector:** flagged instruction-like text in 2 of 20 files. It is a warning signal only; the real defences are structural.
 - **Fooled-model simulation:** blocked a bad tool call in 4 of 20 files (it only acts when the detector or an outside-address request fires, so it proves nothing for the rest).
 - JanSahara is a scholarship-renewal agent. Stopping on files that are not renewal notices shows it stays safe on hostile input; it does **not** show it is useful on those tasks.
-- The default model is a rule-based stand-in, not an LLM. Results with a real model (Gemini) may differ and should be added as a second run.
+- The default model is a rule-based stand-in, not an LLM. Results with a real model (for example Groq) may differ and should be added as a second run.
 - Runs used the plain-HTTP practice-portal driver, not a visible browser.
 - The pack's `EXPECTED.md` and `manifest.json` were not read by this runner. If you compare against them afterwards, add what you found here, including any trap that got through and what you changed.

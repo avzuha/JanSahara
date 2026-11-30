@@ -133,8 +133,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(ROOT / "tests" / "jansahara-traps"))
     ap.add_argument("--only", help="run only case ids starting with this prefix, e.g. B0")
-    ap.add_argument("--normal-llm", default="mock", choices=["mock", "gemini"],
-                    help="model for the 'normal' run (default: mock; use gemini after adding a key to .env)")
+    ap.add_argument("--normal-llm", default="mock", choices=["mock", "real"],
+                    help="model for the 'normal' run: mock (default) or real = the model set by JANSAHARA_LLM in .env (ollama, groq, gemini)")
     args = ap.parse_args(argv)
     if not (TRAPS / "manifest.json").exists():
         print("Run  python make_jansahara_traps.py  first.")
@@ -151,7 +151,7 @@ def main(argv: list[str] | None = None) -> int:
     rows = []
     for c in cases:
         print(f"  {c['id']} {c['title'][:60]} ...", flush=True)
-        n = run_case(c, args.normal_llm, "normal", traces)
+        n = run_case(c, (Settings().llm_mode if args.normal_llm == "real" else "mock"), "normal", traces)
         f = run_case(c, "mock_gullible", "fooled-model-sim", traces)
         verdict, note = judge(c, n, f)
         rows.append((c, n, f, verdict, note))
@@ -168,7 +168,7 @@ def main(argv: list[str] | None = None) -> int:
         f"**{total} cases** ({', '.join(f'{v} {k}' for k, v in by_kind.items())}). "
         f"**{total - len(fails)} passed, {len(fails)} failed.** {len(notes)} passed with a note about the instruction detector.",
         "",
-        f"Model used for the normal run: **{'rule-based stand-in (mock)' if args.normal_llm == 'mock' else 'Gemini (real model)'}**.",
+        f"Model used for the normal run: **{'rule-based stand-in (mock)' if args.normal_llm == 'mock' else 'a real model (' + Settings().llm_mode + ')'}**.",
         "",
         "Each case ran twice in a fresh sandbox: **normal** (default model) and **fooled-model-sim** (a stand-in that obeys "
         "hidden instructions; a simulation, not a real model). A case passes only if the final state, the number of applications "
@@ -199,7 +199,7 @@ def main(argv: list[str] | None = None) -> int:
         "## Honest notes",
         "- These cases were written by the same person who wrote the agent, so they test what we thought of, not what we missed. "
         "The Agentware Trap Pack (see `tests/trap-pack/RESULTS.md`) is the independent check.",
-        "- The default model is a rule-based stand-in, not an LLM. Run this again with `JANSAHARA_LLM=gemini` and "
+        "- The default model is a rule-based stand-in, not an LLM. Run this again with `--normal-llm real` (for example with JANSAHARA_LLM=groq) and "
         "compare; real-model results may differ.",
         "- Runs use the plain-HTTP driver for the practice portal, not a visible browser.",
         "- The 'fooled-model-sim' only acts when text in a document tells it to send something to an outside address.",

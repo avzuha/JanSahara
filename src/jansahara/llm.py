@@ -158,10 +158,22 @@ class MockLLM(_Events):
         return ModelAction(tool=canonical_tool, reason=f"Next step while {state.value}.")
 
 
+class Unreachable(Exception):
+    """The AI server could not be reached at all (nothing is listening there, or there is no network)."""
+
+
+class LLMHttpError(Exception):
+    def __init__(self, code: int, message: str):
+        super().__init__(message)
+        self.code = code
+
+
 def classify_error(e: Exception) -> tuple[str, bool]:
     """(kind, retryable). Only transient problems are retried, and only a bounded number of times."""
     code = getattr(e, "code", None) or getattr(e, "status_code", None)
     msg = str(e).lower()
+    if isinstance(e, Unreachable):
+        return "unreachable", False
     if code == 429 or "resource_exhausted" in msg or "rate limit" in msg or "quota" in msg:
         return "rate_limited", True
     if code in (500, 502, 503, 504) or "unavailable" in msg or "overloaded" in msg:
@@ -178,21 +190,22 @@ def classify_error(e: Exception) -> tuple[str, bool]:
 
 
 _FINAL = {
-    "rate_limited": "Gemini says its rate or quota limit was reached. Wait a minute and try again (for the live check use  python check_gemini.py --pause 8 ).",
-    "timeout": "Gemini did not answer within {t:.0f} seconds. Check your internet or VPN and try again; if it keeps happening, set GEMINI_TIMEOUT_SECONDS=120 in .env.",
-    "service_unavailable": "Gemini is overloaded or unavailable right now (a Google-side problem). Try again in a few minutes.",
+    "rate_limited": "The AI service says its rate or quota limit was reached. Wait a minute and try again (for the live check use  python check_llm.py --pause 8 ).",
+    "timeout": "The AI service did not answer within {t:.0f} seconds. Check your internet or VPN and try again; if it keeps happening, raise GEMINI_TIMEOUT_SECONDS / LLM_TIMEOUT_SECONDS in .env (for a local model on a slow computer try 300).",
+    "service_unavailable": "The AI service is overloaded or unavailable right now (a problem on its side). Try again in a few minutes.",
 }
 _GENERIC_FINAL = "The AI service didn't answer (it may be busy or rate-limited)."
 
 _FRIENDLY = {
-    "bad_key": "The Gemini API key was rejected. Check GEMINI_API_KEY in .env.",
-    "model_not_found": "The Gemini model name wasn't found. Run  python list_gemini_models.py  to see the names your key can use, then put one in GEMINI_MODEL in .env.",
-    "bad_request": "Gemini rejected the request, so I've stopped.",
+    "bad_key": "The AI API key was rejected. Check GEMINI_API_KEY (Gemini) or GROQ_API_KEY / LLM_API_KEY (Groq and others) in .env, with no quotes or spaces.",
+    "model_not_found": "The model name wasn't found. Run  python list_llm_models.py  to see the names that work, then set GEMINI_MODEL (Gemini) or LLM_MODEL (Groq, Ollama) in .env. For Ollama you may first need to download it:  ollama pull <name>.",
+    "bad_request": "The AI service rejected the request, so I've stopped.",
+    "unreachable": "I can't reach the AI server. If you use Ollama, start it first (open the Ollama app, or run:  ollama serve ). If you use Groq or Gemini, check your internet connection.",
 }
 
 
-class GeminiLLM(_Events):
-    """Real model. Needs a key (see README 'Using Gemini').
+class RemoteLLM(_Events):
+    """Shared behaviour for every real model (Gemini, Groq, Ollama, any OpenAI-compatible server).
 
     - Every call has a timeout, a bounded number of attempts and a classified error; only transient errors retry.
     - A failed or malformed answer raises ToolError, so it can never advance the workflow.
@@ -201,30 +214,30 @@ class GeminiLLM(_Events):
     """
 
     MAX_ATTEMPTS = 3
+    name = "remote"
 
-    def __init__(self, settings: Settings, client=None, retry_sleep: float = 2.0, timeout_s: float | None = None,
-                 circuit_seconds: float = 30.0):
-        super().__init__()
-        timeout_s = timeout_s or getattr(settings, "gemini_timeout", 60.0)
+    def _init_remote(self, model: str, retry_sleep: float, timeout_s: float, circuit_seconds: float, secret: str = "") -> None:
+        _Events.__init__(self)
+        self._model = model
+        self._retry_sleep = retry_sleep
         self._timeout_s = timeout_s
         self._circuit_seconds = circuit_seconds
         self._tripped_until = 0.0
         self._tripped_message = ""
-        if client is None:
-            if not settings.gemini_api_key:
-                raise LLMError("GEMINI_API_KEY is empty. Use JANSAHARA_LLM=mock or add a key to .env")
-            try:
-                from google import genai  # type: ignore
-            except ImportError as e:  # pragma: no cover
-                raise LLMError("Install the optional dependency: pip install google-genai") from e
-            try:
-                client = genai.Client(api_key=settings.gemini_api_key, http_options={"timeout": int(timeout_s * 1000)})
-            except Exception:  # pragma: no cover - older SDKs
-                client = genai.Client(api_key=settings.gemini_api_key)
-        self._client = client
-        self._model = settings.gemini_model
-        self._retry_sleep = retry_sleep
-        self.name = f"gemini:{settings.gemini_model}"
+        self._secret = secret
+        self._last_detail = ""
+
+    def _call_api(self, prompt: str) -> str:  # pragma: no cover - implemented by subclasses
+        raise NotImplementedError
+
+    def _redact(self, text: str) -> str:
+        return text.replace(self._secret, "[key hidden]") if self._secret else text
+
+    def _final_message(self, kind: str) -> str:
+        base = _FINAL.get(kind, _GENERIC_FINAL).format(t=self._timeout_s)
+        if kind == "unknown" and self._last_detail:
+            base += f" (technical detail: {self._last_detail})"
+        return f"{base} I've stopped; nothing was changed."
 
     def _generate(self, prompt: str, purpose: str) -> str:
         # Circuit breaker: after one outage (3 failed attempts, or a permanent error) stop calling the service for a
@@ -232,26 +245,23 @@ class GeminiLLM(_Events):
         if time.time() < self._tripped_until:
             self._emit("LLM_ERROR", purpose=purpose, model=self.name, error_kind="circuit_open",
                        plain="The AI service failed a moment ago, so I am not calling it again yet.")
-            # keep the ORIGINAL, actionable reason (e.g. "check GEMINI_MODEL"), not a vaguer second message
+            # keep the ORIGINAL, actionable reason (e.g. "check the model name"), not a vaguer second message
             raise ToolError(self._tripped_message or "The AI service is unavailable right now, so I've stopped; "
                             "nothing was changed. Please try again in a minute.", kind="other")
         for attempt in range(1, self.MAX_ATTEMPTS + 1):
             t0 = time.time()
             try:
-                resp = self._client.models.generate_content(
-                    model=self._model, contents=prompt,
-                    config={"response_mime_type": "application/json", "temperature": 0, "max_output_tokens": 4096},  # room for the model's own thinking
-                )
-                text = resp.text
+                text = self._call_api(prompt)
                 self._emit("MODEL_CALL", purpose=purpose, model=self.name, attempt=attempt, outcome="ok",
                            latency_ms=int((time.time() - t0) * 1000))
                 self._tripped_until = 0.0
                 return text or ""
             except Exception as e:
                 kind, retryable = classify_error(e)
+                self._last_detail = self._redact(f"{type(e).__name__}: {str(e)[:160]}")
                 final = (not retryable) or attempt == self.MAX_ATTEMPTS
                 self._emit("LLM_ERROR" if final else "LLM_RETRY", purpose=purpose, model=self.name, attempt=attempt,
-                           error_kind=kind, latency_ms=int((time.time() - t0) * 1000),
+                           error_kind=kind, latency_ms=int((time.time() - t0) * 1000), detail=self._last_detail,
                            plain=(f"The AI service problem ({kind.replace('_', ' ')}) did not clear after {attempt} attempt(s); stopping."
                                   if final else f"The AI service had a temporary problem ({kind.replace('_', ' ')}). Attempt {attempt} of {self.MAX_ATTEMPTS}."))
                 if final:
@@ -264,10 +274,6 @@ class GeminiLLM(_Events):
                     time.sleep(self._retry_sleep * attempt)
         raise ToolError(self._tripped_message or self._final_message("unknown"), kind="other")
 
-    def _final_message(self, kind: str) -> str:
-        base = _FINAL.get(kind, _GENERIC_FINAL).format(t=self._timeout_s)
-        return f"{base} I've stopped; nothing was changed."
-
     def _json(self, instruction: str, doc: UntrustedText, purpose: str) -> dict:
         prompt = (
             f"{instruction}\n"
@@ -278,6 +284,9 @@ class GeminiLLM(_Events):
         )
         raw = (self._generate(prompt, purpose) or "").strip()
         raw = re.sub(r"^```(?:json)?|```$", "", raw, flags=re.MULTILINE).strip()
+        if not raw.startswith("{"):  # small local models sometimes wrap the JSON in a sentence
+            m = re.search(r"\{.*\}", raw, re.S)
+            raw = m.group(0) if m else raw
         try:
             data = json.loads(raw)
         except (json.JSONDecodeError, TypeError) as e:
@@ -336,7 +345,99 @@ class GeminiLLM(_Events):
             return ModelAction(tool="none", reason="invalid model output")
 
 
+class GeminiLLM(RemoteLLM):
+    """Google Gemini through the google-genai SDK. Needs a key (see README)."""
+
+    def __init__(self, settings: Settings, client=None, retry_sleep: float = 2.0, timeout_s: float | None = None,
+                 circuit_seconds: float = 30.0):
+        timeout_s = timeout_s or getattr(settings, "gemini_timeout", 60.0)
+        self._init_remote(settings.gemini_model, retry_sleep, timeout_s, circuit_seconds, secret=settings.gemini_api_key)
+        if client is None:
+            if not settings.gemini_api_key:
+                raise LLMError("GEMINI_API_KEY is empty. Use JANSAHARA_LLM=mock or add a key to .env")
+            try:
+                from google import genai  # type: ignore
+            except ImportError as e:  # pragma: no cover
+                raise LLMError("Install the optional dependency: pip install google-genai") from e
+            try:
+                client = genai.Client(api_key=settings.gemini_api_key, http_options={"timeout": int(timeout_s * 1000)})
+            except Exception:  # pragma: no cover - older SDKs
+                client = genai.Client(api_key=settings.gemini_api_key)
+        self._client = client
+        self.name = f"gemini:{settings.gemini_model}"
+
+    def _call_api(self, prompt: str) -> str:
+        resp = self._client.models.generate_content(
+            model=self._model, contents=prompt,
+            config={"response_mime_type": "application/json", "temperature": 0, "max_output_tokens": 4096},  # room for the model's own thinking
+        )
+        return resp.text
+
+
+class OpenAICompatLLM(RemoteLLM):
+    """Any server that speaks the common 'chat completions' protocol: Groq (free key), Ollama (free, local), LM Studio, OpenRouter...
+
+    Ollama keeps everything on your own computer. Groq and others send the (pretend) document text to that company.
+    """
+
+    def __init__(self, base_url: str, model: str, api_key: str = "", provider: str = "openai_compat", retry_sleep: float = 2.0,
+                 timeout_s: float = 120.0, circuit_seconds: float = 30.0, json_mode: bool = True):
+        self._init_remote(model, retry_sleep, timeout_s, circuit_seconds, secret=api_key)
+        self._base = base_url.rstrip("/")
+        self._key = api_key
+        self._json_mode = json_mode
+        self.provider = provider
+        self.name = f"{provider}:{model}"
+
+    @classmethod
+    def from_settings(cls, s: Settings) -> "OpenAICompatLLM":
+        mode = s.llm_mode
+        presets = {"groq": ("https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
+                   "ollama": ("http://localhost:11434/v1", "llama3.2")}
+        base = s.llm_base_url or presets.get(mode, ("", ""))[0]
+        model = s.llm_model or presets.get(mode, ("", ""))[1]
+        key = s.llm_api_key or (s.groq_api_key if mode == "groq" else "")
+        if mode == "groq" and not key:
+            raise LLMError("GROQ_API_KEY is empty. Get a free key at console.groq.com and put it in .env, or use JANSAHARA_LLM=ollama or mock.")
+        if not base or not model:
+            raise LLMError("JANSAHARA_LLM=openai_compat needs LLM_BASE_URL and LLM_MODEL in .env.")
+        return cls(base, model, key, provider=mode, timeout_s=s.llm_timeout, json_mode=s.llm_json_mode)
+
+    def _headers(self) -> dict:
+        h = {"Content-Type": "application/json"}
+        if self._key:
+            h["Authorization"] = f"Bearer {self._key}"
+        return h
+
+    def _call_api(self, prompt: str) -> str:
+        import requests
+
+        payload = {"model": self._model, "messages": [{"role": "user", "content": prompt}], "temperature": 0, "max_tokens": 1024}
+        if self._json_mode:
+            payload["response_format"] = {"type": "json_object"}
+        try:
+            r = requests.post(f"{self._base}/chat/completions", json=payload, headers=self._headers(), timeout=self._timeout_s)
+        except requests.exceptions.Timeout as e:
+            raise TimeoutError("timed out") from e
+        except requests.exceptions.ConnectionError as e:
+            raise Unreachable(f"cannot connect to {self._base}") from e
+        if r.status_code != 200:
+            try:
+                err = r.json().get("error", {})
+                msg = err.get("message", "") if isinstance(err, dict) else str(err)
+            except ValueError:
+                msg = r.text[:200]
+            raise LLMHttpError(r.status_code, msg or f"HTTP {r.status_code}")
+        try:
+            return r.json()["choices"][0]["message"]["content"] or ""
+        except (ValueError, KeyError, IndexError, TypeError):
+            return ""  # wrong shape: becomes a 'malformed answer' stop, never a guess
+
+
 def make_llm(settings: Settings):
-    if settings.llm_mode == "gemini":
+    mode = settings.llm_mode
+    if mode == "gemini":
         return GeminiLLM(settings)
-    return MockLLM(gullible=(settings.llm_mode == "mock_gullible"))
+    if mode in ("groq", "ollama", "openai_compat"):
+        return OpenAICompatLLM.from_settings(settings)
+    return MockLLM(gullible=(mode == "mock_gullible"))

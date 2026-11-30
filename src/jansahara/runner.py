@@ -16,6 +16,7 @@ import time
 from . import control
 from .agent import Agent
 from .config import Settings
+from .llm import LLMError
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -29,7 +30,11 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     s = Settings()
-    agent = Agent(s)
+    try:
+        agent = Agent(s)
+    except LLMError as e:
+        print(f"Could not start: {e}")
+        return 2
     if args.resume:
         if not agent.load():
             print("Nothing to resume.")

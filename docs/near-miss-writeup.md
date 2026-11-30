@@ -45,10 +45,10 @@ advance permission. The regression test fails on the old code and passes on the 
 
 ## A smaller one: retries that multiply
 
-While testing how the Gemini integration behaves when the service is down, a test that expected three attempts saw six model calls. The
+While testing how the real-model integration behaves when the service is down, a test that expected three attempts saw six model calls. The
 planning call and the extraction call each retried three times, so a failing service was hit twice as hard as I intended. I added a
 circuit breaker. The breaker then hid the useful error ("check your model name") behind a vaguer one, and three tests failed, so it now
-keeps the original reason. None of this has met the real service yet; those tests use a fake client, and I have said so in the README.
+keeps the original reason. The retry and breaker logic is tested with fake clients and servers; I have not forced real outages. I later ran a full renewal against Groq and it worked, but Gemini kept failing for me for a reason I never pinned down, and I have said so in the README.
 
 ## What I take from it
 
@@ -58,5 +58,5 @@ keeps the original reason. None of this has met the real service yet; those test
 4. **Standing permissions are the quiet hole.** Cancel the approvals that exist, and also revoke the ones that could be created.
 
 What is still imperfect: a request in flight still completes; the instruction detector is a heuristic that can be evaded (the structural
-defences are what hold); and the real Gemini service has not been exercised by me yet. The full list of what failed, and how each thing was found,
+defences are what hold); and only one real model provider (Groq) has been exercised end to end by me; Ollama and Gemini have not. The full list of what failed, and how each thing was found,
 is in the project's `ENGINEERING_DIARY.md`.

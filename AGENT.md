@@ -14,7 +14,7 @@ portal, a reference number, the status followed to a decision, and a closing `RU
 | Piece | Choice | Why |
 |---|---|---|
 | Language | Python 3.11+ | Solo build; strong PDF and browser libraries |
-| Reasoning | **Mock** (default, rule-based, not an LLM) [tested]; **Gemini** via `google-genai` (optional) [fake-client tests only; real service not run] | Judges can run everything free. The model name is recorded in every trace |
+| Reasoning | **Mock** (default, rule-based, not an LLM) [tested]; **Ollama** (local), **Groq** or any OpenAI-compatible server, or **Gemini** (optional) [fake-server and fake-client tests; **Groq run end to end by the author**; Ollama and Gemini not run] | Judges can run everything free. The model name is recorded in every trace |
 | Control | Hand-written state machine, `agent.py` [tested] | Rules live in code, not in prompts |
 | Validation | `pydantic` schemas + `grounding.py` | Model output must match a schema **and** be found in the source text |
 | PDF | `pypdf` | Text PDFs only |
@@ -22,8 +22,8 @@ portal, a reference number, the status followed to a decision, and a closing `RU
 | Practice portal | Flask [tested], with fault switches (500s, renamed fields, slow form, slow submit, stuck status) | A fake site we control, so failures can be rehearsed |
 | State / audit | SQLite; hash-chained JSONL with a cross-process lock [tested] | Zero setup; tamper-evident; dashboard and worker can both write |
 | Dashboard | Streamlit [rendering tested with Streamlit's harness] | Live view; the agent runs in a **separate worker process** (`runner.py`) so STOP works mid-run |
-| Tests | pytest, 124 tests | See `EVIDENCE.md` |
-| AI assistants used | Claude (Anthropic): code, tests, docs | Disclosed as the rules require; |
+| Tests | pytest, 141 tests | See `EVIDENCE.md` |
+| AI assistants used | Claude (Anthropic, free tier): code, tests, docs(customized trap packs) | Disclosed as the rules require; add anything else you used |
 
 ## The loop
 

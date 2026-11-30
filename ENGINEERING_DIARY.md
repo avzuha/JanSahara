@@ -4,6 +4,7 @@ An honest record of what went wrong while building JanSahara, based on events fr
 author's own run logs). Each entry says **how it was found**, because "a test caught it" and "I noticed it by reading" are different
 kinds of evidence. Nothing here is invented; where a fix was only reasoned about, that is stated.
 
+
 ---
 
 ### 1. `.env.example` quietly changed behaviour
@@ -74,7 +75,7 @@ kinds of evidence. Nothing here is invented; where a fix was only reasoned about
 Two tests failed because of the tests: a second run reused a portal that still remembered the first application (it answered 409), and one check looked for table text in markdown. Both were corrected and explained, not loosened.
 
 ### 12. The "fix it" button silently did nothing for your own notices
-- **Reported by:** the author, who uploaded their own notice and found the button did not work.
+- **Reported by:** I wanted to upload my own notice and found the button did not work.
 - **Reproduced:** upload a notice for a student with no documents; the agent correctly reports all four missing; the "Add the renewed practice certificate" button appears, you press it, and **nothing happens** (state unchanged, no message, no error).
 - **Cause:** the button could only copy a prepared file that exists for the one built-in scenario. For any other student it quietly returned false, and the dashboard ignored that. There was also no way to give your own notice's student any documents.
 - **Why my earlier tests missed it:** they checked what the dashboard *displayed*, not what happened when its buttons were pressed.
@@ -82,15 +83,22 @@ Two tests failed because of the tests: a second run reused a portal that still r
 - **Verified:** tests that press the real buttons through Streamlit's test harness with the agent in a real worker process: upload a notice, fix, approve, done; create an expired case, fix, done; bad references and real-looking IDs refused.
 
 ### 13. "The model name is not working" and no way to see valid names
-- **Reported by:** the author, trying Gemini for the first time.
+- **Found by:** trying Gemini for the first time.
 - **What was wrong on my side:** (a) nothing in the project could tell you which model names your key can use; (b) `.env` handling had two silent traps on Windows: quotes around a value (`GEMINI_MODEL="..."`) were kept as part of the name, and a Notepad "BOM" (an invisible mark at the start of the file) made the **first line** unreadable; (c) my README told people to run `python -m jansahara.xxx` from the project folder, which cannot work because the code is in `src/`.
 - **Fix:** `python list_gemini_models.py` lists the names the key can use and suggests a line for `.env`; the loader strips quotes and reads UTF-8 with BOM; simple launchers (`check_gemini.py`, `list_gemini_models.py`, `stop_all.py`) work from the project folder with no path setup; the "model not found" message now points at the listing command.
 - **Verified:** tests with a fake client, a real subprocess run of each launcher, and a BOM-and-quotes `.env` test. **Not verified:** the listing against the real service (its field names are from the SDK as I know it).
 
+### 14. "Gemini always says it didn't answer", and I could not see why
+- **Found by:** after the model name was fixed: every run ended with "The AI service didn't answer (it may be busy or rate-limited)".
+- **What was wrong on my side:** that sentence is the message for the "unknown" class of error. Timeouts, rate limits and overloads already had their own wording, so the author was seeing an error I had **not recognised**, and my message hid its details. A tool that says "try again in a minute" for an unrecognised failure is guessing.
+- **Fix:** unrecognised errors now show their technical detail (with any key removed); `ping_llm.py` makes one call and prints the exact problem; and because the author needed a real model working regardless of one provider's behaviour, the adapter was generalised so **Ollama (local, free), Groq (free key) and any OpenAI-compatible server** use the same safety code as Gemini (grounding, bounded retries, circuit breaker, no keys in logs).
+- **Verified:** against a fake OpenAI-compatible server (success, rate limit, overload, slow answer, bad key, unknown model, nothing listening, empty or wrongly shaped answers, JSON wrapped in prose, an invented deadline, a "fooled" model).
+- **Outcome:** the author then ran a full renewal against **Groq** and reported that it worked, so the agent now runs with a real LLM. The cause of the Gemini failure is still unknown. Ollama has not been run. I did not see the Groq output myself; the author's report is the evidence, and a recorded `tests/live-llm/RESULTS.md` exists only if `python check_llm.py` was run.
+
 ---
 
 ## Still imperfect (as of this writing)
-- Real Gemini has not been exercised by the author of this code; only fake clients.
+- Only Groq has been run for real by the author (a full renewal); Ollama and Gemini have not, and Gemini fails for an unknown reason. The real-model run is not part of the automated tests.
 - The detector is a heuristic and will miss rephrased attacks. The structural defences are what hold.
 - A request already in flight cannot be recalled.
 - The organisers' pack mostly contains inputs that are not renewal notices; our own pack was used for tuning.

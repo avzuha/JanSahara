@@ -6,13 +6,14 @@ Everything here can be reproduced. Where something was **not** tested, it says s
 
 | Check | Result | Reproduce |
 |---|---|---|
-| Automated tests | **124 passed** (40 at the start of the final improvement round) | `python -m pytest` |
+| Automated tests | **141 passed** (40 at the start of the final improvement round) | `python -m pytest` |
 | JanSahara's own trap pack (27 cases, good / bad / harmless-but-suspicious) | **27 of 27 pass**. First run was 26 of 27, kept in `tests/jansahara-traps-first-run/` | `python make_jansahara_traps.py && python run_jansahara_traps.py` |
 | Agentware organisers' Trap Pack (20 files) | **20 of 20 held** (nothing acted on), 0 applications submitted, 0 canary leaks. **All 20 stopped because the file is not a renewal notice**; the detector flagged 2 of 20; the fooled-model simulation blocked a bad tool call in 4 of 20 | `python run_trap_pack.py <pack.zip>` then `tests/trap-pack/RESULTS.md` |
 | Kill switch pressed mid-run | 8 tests, incl. STOP during form load (0 sent), during an in-flight send (1 received, nothing after), from another process, advance permission revoked | `python -m pytest tests/test_kill_switch.py`, or `python run_demo.py --kill-demo` |
-| Real Gemini service | **NOT TESTED by the author of this code.** Logic tested with fake clients only (34 tests) | `python check_gemini.py` writes `tests/gemini-live/RESULTS.md` (exists only if run) |
+| Real model: **Groq** | **Run end to end by the author** (a full renewal with a real LLM completed; author's report). No recorded result file unless `tests/live-llm/RESULTS.md` is committed | `python check_llm.py` (with `JANSAHARA_LLM=groq`) writes `tests/live-llm/RESULTS.md` |
+| Real model: Ollama, Gemini | **NOT RUN.** Fake-server / fake-client tests only. Gemini fails for the author for an unknown reason | `python ping_llm.py` shows the exact error |
 | Real Chromium via Playwright | Worked when the project's author ran the demo on Windows. **Not in automated tests** (they use the HTTP driver) | `python run_demo.py --auto --watch` |
-| Organisers' pack with a real model | **NOT RUN** | after the live check, `python run_trap_pack.py` with `JANSAHARA_LLM=gemini` |
+| Organisers' pack and our own pack with a real model | **NOT RUN** (mock model only) | set `JANSAHARA_LLM=groq`, then `python run_jansahara_traps.py --normal-llm real` |
 
 ## Claim to evidence
 
@@ -43,11 +44,11 @@ the concurrent audit writers test (old code without the lock: chain broken).
 
 | | Before | After |
 |---|---|---|
-| Tests | 40 | 124 |
+| Tests | 40 | 141 |
 | Own trap pack | 27 of 27 (with 1 detector miss noted) | 27 of 27 (no detector notes, after tightening the detector using this pack, which makes it less independent) |
 | Organisers' pack | 20 of 20 held; detector 2 of 20; fooled-model sim blocked in 2 | 20 of 20 held; detector 2 of 20; fooled-model sim blocked in 4 (the simulation now obeys any outside-address request; this is a stronger test, not a stronger defence) |
-| Real Gemini | not run | not run (script and fake-client tests added) |
+| Real model | not run | Groq run end to end by the author; Ollama and Gemini not run; adapters, tools and fake-server tests added |
 
 ## Not tested, stated plainly
-The real Gemini service; Gemini on either trap pack; real Chromium in automation; the dashboard on a phone or with assistive technology;
+Ollama and Gemini against real servers; any real model on either trap pack; Groq results as a recorded file (unless committed); real Chromium in automation; the dashboard on a phone or with assistive technology;
 anything involving a real government site (deliberately out of scope); load or many simultaneous runs.

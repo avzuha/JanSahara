@@ -330,6 +330,13 @@ def render() -> None:
     agent = load_agent()
     has_run = bool(agent.run)
     halted_now = ks.is_halted()
+    w = st.session_state.get("worker")
+    if w is not None and w.poll() not in (None, 0):
+        try:
+            tail = (ROOT / "state" / "worker.log").read_text(encoding="utf-8", errors="replace")[-600:].strip().splitlines()[-4:]
+        except OSError:
+            tail = []
+        st.error("The agent could not start or stopped unexpectedly. " + (" ".join(tail) if tail else ""))
 
     st.markdown("## JanSahara (जनसहारा)")
     st.caption("An agent that keeps a benefit from lapsing: it watches the deadline, prepares the paperwork, checks it, and "

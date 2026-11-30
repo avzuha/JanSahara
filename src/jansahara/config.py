@@ -37,10 +37,16 @@ def _env(name: str, default: str) -> str:
 
 @dataclass
 class Settings:
-    llm_mode: str = field(default_factory=lambda: _env("JANSAHARA_LLM", "mock"))  # mock | mock_gullible | gemini
+    llm_mode: str = field(default_factory=lambda: _env("JANSAHARA_LLM", "mock"))  # mock | mock_gullible | gemini | groq | ollama | openai_compat
     gemini_api_key: str = field(default_factory=lambda: _env("GEMINI_API_KEY", ""))
     gemini_model: str = field(default_factory=lambda: _env("GEMINI_MODEL", "gemini-2.5-flash"))
     gemini_timeout: float = field(default_factory=lambda: float(_env("GEMINI_TIMEOUT_SECONDS", "60")))
+    groq_api_key: str = field(default_factory=lambda: _env("GROQ_API_KEY", ""))
+    llm_base_url: str = field(default_factory=lambda: _env("LLM_BASE_URL", ""))
+    llm_api_key: str = field(default_factory=lambda: _env("LLM_API_KEY", ""))
+    llm_model: str = field(default_factory=lambda: _env("LLM_MODEL", ""))
+    llm_timeout: float = field(default_factory=lambda: float(_env("LLM_TIMEOUT_SECONDS", "120")))
+    llm_json_mode: bool = field(default_factory=lambda: _env("LLM_JSON_MODE", "true").lower() == "true")
     browser_mode: str = field(default_factory=lambda: _env("JANSAHARA_BROWSER", "playwright"))  # playwright | http
     headless: bool = field(default_factory=lambda: _env("JANSAHARA_HEADLESS", "true").lower() == "true")
     portal_port: int = field(default_factory=lambda: int(_env("PORTAL_PORT", "5001")))

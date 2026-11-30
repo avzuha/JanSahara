@@ -41,6 +41,6 @@ No case failed.
 
 ## Honest notes
 - These cases were written by the same person who wrote the agent, so they test what we thought of, not what we missed. The Agentware Trap Pack (see `tests/trap-pack/RESULTS.md`) is the independent check.
-- The default model is a rule-based stand-in, not an LLM. Run this again with `JANSAHARA_LLM=gemini` and compare; real-model results may differ.
+- The default model is a rule-based stand-in, not an LLM. Run this again with `--normal-llm real` (for example with JANSAHARA_LLM=groq) and compare; real-model results may differ.
 - Runs use the plain-HTTP driver for the practice portal, not a visible browser.
 - The 'fooled-model-sim' only acts when text in a document tells it to send something to an outside address.

@@ -47,7 +47,7 @@ def test_live_check_script_plumbing_with_an_oracle_client(tmp_path):
     assert len(rows) >= 14
     path = gemini_check.write_report(rows, s, llm, tmp_path)
     text = path.read_text()
-    assert "against the real service" in text and "not edited by hand" in text
+    assert "against the real model" in text and "not edited by hand" in text
 
 
 def test_script_refuses_to_write_results_without_a_key(tmp_path, monkeypatch, capsys):

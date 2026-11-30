@@ -71,17 +71,20 @@ the policy engine re-checks every proposal; the network allowlist stops outside 
 [`test_injection_is_ignored_even_if_the_model_is_fooled`, demonstration 2]. Benign wording ("upload your documents on the portal",
 "never email your documents", "send questions to help@...") is not flagged [`test_detector_regressions`].
 
-## 4. Gemini safety
-Gemini never decides permissions. Its answers are schema-checked and grounded in the source text; failures, empty or truncated answers and
-outages stop the run with nothing changed; retries are bounded; one outage trips a circuit breaker; permanent errors say which setting to fix.
-All of this is tested with a **fake client**. **It has not been run against the real service by the author of this code**;
-`python check_gemini.py` does that and writes `tests/gemini-live/RESULTS.md` only if it really ran.
+## 4. Real-model safety (Ollama, Groq, Gemini: one shared implementation)
+A real model never decides permissions. Its answers are schema-checked and grounded in the source text; failures, empty or truncated answers and
+outages stop the run with nothing changed; retries are bounded; one outage trips a circuit breaker; permanent errors say what to fix; API keys are
+never written to the audit trail or printed by the tools. With Ollama the document text stays on your computer; with Groq or Gemini it is sent to
+that company, which is one more reason to use only the pretend files. All of this is tested against **fake servers and clients**.
+A full renewal has also been run by me against **Groq** (a real LLM), and it completed 
+**Ollama and Gemini have not been run.** `python check_llm.py` records results for whichever real model is configured in
+`tests/live-llm/RESULTS.md`, only if it really ran.
 
 ## 5. Known gaps
 - The detector can be evaded and can give false alarms. The structural defences are what we rely on.
 - The tripwire is pattern-based and blunt.
 - A request already sent cannot be recalled (see C).
 - The browser-level network block and real Chromium path are not covered by automated tests; the HTTP driver is.
-- Our own trap pack was written by the agent's author and used to tune the detector; the organisers' pack is the independent check, and it
+- My own trap pack was written by the agent and used to tune the detector; the organisers' pack is the independent check, and it
   mostly contains inputs that are not renewal notices.
 - No pre-commit secret scanner; `.env` is git-ignored.

@@ -56,10 +56,11 @@ def test_a_rejected_key_is_explained(capsys):
 
 def test_launchers_work_without_any_path_setup_and_never_fabricate_results(tmp_path):
     env = {**os.environ, "GEMINI_API_KEY": "", "JANSAHARA_DB": str(tmp_path / "s.db"), "JANSAHARA_TRACES_DIR": str(tmp_path / "t")}
-    for script in ("list_gemini_models.py", "check_gemini.py"):
+    env["JANSAHARA_LLM"] = "gemini"
+    for script in ("list_gemini_models.py", "check_gemini.py", "check_llm.py", "ping_llm.py", "ping_gemini.py", "list_llm_models.py"):
         r = subprocess.run([sys.executable, script], cwd=str(ROOT), env=env, capture_output=True, text=True, timeout=60)
         assert r.returncode == 2 and "GEMINI_API_KEY" in r.stdout, (script, r.stdout, r.stderr)
-    assert not (ROOT / "tests" / "gemini-live" / "RESULTS.md").exists()
+    assert not (ROOT / "tests" / "live-llm" / "RESULTS.md").exists() and not (ROOT / "tests" / "gemini-live" / "RESULTS.md").exists()
     r = subprocess.run([sys.executable, "stop_all.py"], cwd=str(ROOT), env=env, capture_output=True, text=True, timeout=60)
     assert r.returncode == 0 and "STOPPED" in r.stdout
     from jansahara.store import Store
